@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 let libraryTab = 'bookmarks', libraryKey = '', librarySearch = '', settingsCategory = 'home', feedDirty = false, claudeActionBusy = false, claudeChecking = false;
-let state, editing = null, toastTimer, tabsKey = '', rulesKey = '', www = true, skipSSL = false, suggestions = [], suggestionTotal = 0, activeSuggestion = 0, suggestionChosen = false, serverPage = 0, serverNote = '';
+let state, editing = null, editingServer = null, toastTimer, tabsKey = '', rulesKey = '', www = true, skipSSL = false, suggestions = [], suggestionTotal = 0, activeSuggestion = 0, suggestionChosen = false, serverPage = 0, serverNote = '';
 const SERVER_PAGE_SIZE = 8, MAX_SUGGESTIONS = 5, MAX_SERVER_CSV = 1024 * 1024; // the CSV limit is the one in core.cjs
 function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 7000); }
 async function command(action, data) { try { const result = await window.browser.command(action, data); if (!result.ok) toast(result.error); return result; } catch (error) { toast(error.message); return { ok: false }; } }
@@ -245,7 +245,16 @@ function renderServers() {
   const servers = state.servers, any = servers.length > 0, pages = Math.max(1, Math.ceil(servers.length / SERVER_PAGE_SIZE));
   serverPage = Math.min(serverPage, pages - 1);
   const first = serverPage * SERVER_PAGE_SIZE, last = Math.min(first + SERVER_PAGE_SIZE, servers.length);
-  $('servers').replaceChildren(...servers.slice(first, last).map(server => { const row = el('div', 'server'); row.append(el('span', 'n', server.name), el('span', 'i', server.ip)); return row; }));
+  if (editingServer !== null && !servers.some(server => server.name === editingServer)) clearServerForm(); // removed or cleared elsewhere
+  const focused = [...$('servers').querySelectorAll('button')].indexOf(document.activeElement); // rows are rebuilt: keep keyboard focus at its place
+  $('servers').replaceChildren(...servers.slice(first, last).map(server => {
+    const row = el('div', 'server' + (server.name === editingServer ? ' editing' : '')), acts = el('span', 'acts'), edit = el('button', 'small', '✎'), remove = el('button', 'small', '⌫');
+    edit.type = remove.type = 'button'; edit.title = 'Edit'; remove.title = 'Remove';
+    edit.setAttribute('aria-label', `Edit ${server.name}`); remove.setAttribute('aria-label', `Remove ${server.name}`);
+    edit.onclick = () => editServer(server); remove.onclick = () => removeServer(server);
+    acts.append(edit, remove); row.append(el('span', 'n', server.name), el('span', 'i', server.ip), acts); return row;
+  }));
+  if (focused >= 0) { const buttons = $('servers').querySelectorAll('button'); (buttons[Math.min(focused, buttons.length - 1)] || $('server-name-input')).focus(); }
   $('servers').classList.toggle('paged', pages > 1); $('servers').hidden = !any; $('server-pager').hidden = pages < 2; $('empty-servers').hidden = any; $('clear-servers').hidden = !any; $('server-tip').hidden = any;
   $('server-range').textContent = `${first + 1} to ${last} of ${servers.length}`; $('server-page').textContent = `Page ${serverPage + 1} of ${pages}`;
   $('server-prev').disabled = serverPage === 0; $('server-next').disabled = serverPage >= pages - 1;
@@ -313,9 +322,38 @@ $('server-file').onchange = async event => {
   if (file.size > MAX_SERVER_CSV) return toast('This file is too large for a server list.');
   let text; try { text = await file.text(); } catch { return toast('Could not read this file.'); }
   const result = await command('import-servers', text);
-  if (result.ok) { serverPage = 0; serverNote = `${result.imported} server${result.imported === 1 ? '' : 's'} imported${result.skipped ? `, ${result.skipped} line${result.skipped === 1 ? '' : 's'} skipped` : ''}`; renderServers(); }
+  if (result.ok) { clearServerForm(); serverPage = 0; serverNote = `${result.imported} server${result.imported === 1 ? '' : 's'} imported${result.skipped ? `, ${result.skipped} line${result.skipped === 1 ? '' : 's'} skipped` : ''}`; renderServers(); }
 };
-$('clear-servers').onclick = async () => { const result = await command('clear-servers'); if (result.ok) { serverPage = 0; serverNote = ''; renderServers(); } };
+// One server at a time: the form adds, or saves the server picked with its edit button (editingServer = its name).
+function clearServerForm() { editingServer = null; $('server-form').reset(); $('save-server').textContent = 'Add'; $('cancel-server').hidden = true; $('server-note').textContent = 'IPv4 and IPv6'; }
+function resetServerForm() { clearServerForm(); renderServers(); }
+function editServer(server) {
+  editingServer = server.name; $('server-name-input').value = server.name; $('server-ip-input').value = server.ip;
+  $('save-server').textContent = 'Save'; $('cancel-server').hidden = false;
+  const used = state.rules.filter(rule => rule.ip === server.ip).length; // rules keep their own address when the server changes
+  $('server-note').textContent = used ? `Used by ${used} domain rule${used === 1 ? '' : 's'}` : 'IPv4 and IPv6';
+  renderServers(); $('server-name-input').focus();
+}
+async function removeServer(server) {
+  const result = await command('change-server', { from: server.name, remove: true });
+  if (!result.ok) return;
+  if (editingServer === server.name) clearServerForm();
+  serverNote = ''; renderServers(); toast(`Server ${server.name} removed.`); // focus stays on the button now in that place (renderServers)
+}
+let serverBusy = false; // one save at a time: a double Enter would otherwise add twice
+$('server-form').onsubmit = async event => {
+  event.preventDefault();
+  if (serverBusy) return;
+  const name = $('server-name-input').value.trim(), editing = editingServer !== null;
+  serverBusy = true;
+  const result = await command('change-server', { name, ip: $('server-ip-input').value, ...(editing ? { from: editingServer } : {}) }).finally(() => { serverBusy = false; });
+  if (!result.ok) return;
+  const index = result.servers.findIndex(server => server.name === name); // from the answer: the new state may arrive just after it
+  if (index >= 0) serverPage = Math.floor(index / SERVER_PAGE_SIZE); // show the page with the server that was just saved
+  serverNote = ''; resetServerForm(); toast(`Server ${name} ${editing ? 'saved' : 'added'}.`);
+};
+$('cancel-server').onclick = resetServerForm;
+$('clear-servers').onclick = async () => { const result = await command('clear-servers'); if (result.ok) { clearServerForm(); serverPage = 0; serverNote = ''; renderServers(); } };
 setWww(true);
 $('navigation').onsubmit = event => { event.preventDefault(); const url = $('address').value; $('address').blur(); command('navigate', url); };
 $('new-tab').onclick = () => command('new-tab'); $('domains').onclick = () => command('panel', state.panel === 'domains' ? null : 'domains'); $('close-panel').onclick = () => command('panel', null);
@@ -882,7 +920,7 @@ function renderDifferences(tab, view) {
   // Compare again: in Whole site the same list of pages once more, else this page.
   const again = el('button', 'btn'); again.append(icon('reload'), 'Compare again'); again.onclick = () => (inSite ? command('site-run', { again: true }) : command('differences-run'));
   const ask = el('button', 'primary ask'), img = document.createElement('img'); img.src = 'brand/claude.png'; img.alt = ''; ask.append(img, 'Ask Claude');
-  ask.title = 'Sends the comparison of this page to the Claude panel. Claude keeps working as it does now.';
+  ask.title = 'Copies a summary of this comparison and opens the Claude panel. Paste it into Claude.';
   ask.onclick = async () => { const result = await command('differences-ask-claude'); if (result.ok && result.notice) toast(result.notice); };
   const acts = el('div', 'dacts'); acts.append(ask, again); head.append(el('h2', '', host || r.url), vs, acts);
   // The menu on the right picks what the main area shows: the Overview or one part. A part that is gone (its add-on was removed) falls back to the Overview.

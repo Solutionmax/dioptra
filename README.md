@@ -17,7 +17,7 @@ A browser for website migrations: open any site on its new server before DNS cha
   <a href="docs/technical-notes.md">Technical notes</a>
 </p>
 
-Screenshots show Dioptra **1.4.0** with a local demonstration website.
+Screenshots show Dioptra **1.5.0** with a local demonstration website.
 
 ![Dioptra comparing the new server (Hostfile) with the live site side by side](docs/screenshots/compare.png)
 
@@ -41,17 +41,17 @@ Moving a website to a new server usually means editing `/etc/hosts`, flushing DN
 
 ## Download
 
-Current release: [Dioptra v1.4.0](https://github.com/Solutionmax/dioptra/releases/tag/v1.4.0).
+Current release: [Dioptra v1.5.0](https://github.com/Solutionmax/dioptra/releases/tag/v1.5.0).
 
 | Platform | Download |
 | --- | --- |
-| macOS, Apple Silicon (M1 and later) | [DMG](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-mac-arm64.dmg) · [ZIP](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-mac-arm64.zip) |
-| macOS, Intel | [DMG](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-mac-x64.dmg) · [ZIP](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-mac-x64.zip) |
-| Windows 11 and 10, 64 bit | [Installer](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-win-x64.exe) |
-| Linux x86-64 | [AppImage](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-linux-x86_64.AppImage) |
-| Ubuntu / Debian, amd64 | [.deb package](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/Dioptra-1.4.0-ubuntu-amd64.deb) |
+| macOS, Apple Silicon (M1 and later) | [DMG](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-mac-arm64.dmg) · [ZIP](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-mac-arm64.zip) |
+| macOS, Intel | [DMG](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-mac-x64.dmg) · [ZIP](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-mac-x64.zip) |
+| Windows 11 and 10, 64 bit | [Installer](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-win-x64.exe) |
+| Linux x86-64 | [AppImage](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-linux-x86_64.AppImage) |
+| Ubuntu / Debian, amd64 | [.deb package](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/Dioptra-1.5.0-ubuntu-amd64.deb) |
 
-[SHA-256 checksums](https://github.com/Solutionmax/dioptra/releases/download/v1.4.0/SHA256SUMS.txt) · [Verification and platform coverage](docs/verification.md) · [All releases](https://github.com/Solutionmax/dioptra/releases)
+[SHA-256 checksums](https://github.com/Solutionmax/dioptra/releases/download/v1.5.0/SHA256SUMS.txt) · [Verification and platform coverage](docs/verification.md) · [All releases](https://github.com/Solutionmax/dioptra/releases)
 
 ## Install
 
@@ -89,7 +89,7 @@ Run it as a normal user. If FUSE is not available, add `--appimage-extract-and-r
 Download the `.deb` from the release, then install it with:
 
 ```sh
-sudo apt install ./Dioptra-1.4.0-ubuntu-amd64.deb
+sudo apt install ./Dioptra-1.5.0-ubuntu-amd64.deb
 ```
 
 Open **Dioptra** from your applications menu as your normal user. The package manager handles dependencies.
@@ -98,11 +98,11 @@ Open **Dioptra** from your applications menu as your normal user. The package ma
 
 ### 1. Add a domain rule
 
-Open **Domains**, enter the domain and the IP address of the new server (IPv4 or IPv6), then choose **Add**. Changes apply immediately: affected pages reload, while Dioptra and your other tabs stay open. Leave **Include www** on to cover the `www` name with the same rule; add other subdomains separately. With a server list (**Settings**, **Servers**, **Import CSV**: a server name and an IP address on each line) you can type a server name in the IP field instead of its address. You can switch rules on and off without deleting them.
+Open **Domains**, enter the domain and the IP address of the new server (IPv4 or IPv6), then choose **Add**. Changes apply immediately: affected pages reload, while Dioptra and your other tabs stay open. Leave **Include www** on to cover the `www` name with the same rule; add other subdomains separately. With a server list you can type a server name in the IP field instead of its address. Keep that list in **Settings**, **Servers**: add a server by name and IP address, edit or remove it in its row, or use **Import CSV** with a server name and an IP address on each line. You can switch rules on and off without deleting them.
 
 ![Domains panel with three domain rules](docs/screenshots/domains.png)
 
-![Settings panel with an imported server list](docs/screenshots/servers.png)
+![Settings panel with the server list](docs/screenshots/servers.png)
 
 ### 2. Browse the new server
 

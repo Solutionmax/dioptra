@@ -44,6 +44,20 @@ function validServers(list) {
     seen.add(key); return true;
   }).slice(0, MAX_SERVERS).map(({ name, ip }) => ({ name, ip }));
 }
+// One server added (no from), changed (from: its current name) or removed (from + remove). Returns a new list; throws a message for the user.
+function changeServers(servers, change) {
+  const { from, remove } = change || {}, list = validServers(servers), index = from === undefined ? -1 : list.findIndex(server => server.name === from);
+  if (from !== undefined && index < 0) throw new Error('This server is no longer in the list.');
+  if (remove) { if (index < 0) throw new Error('Pick the server to remove.'); return list.filter((_, i) => i !== index); }
+  const name = typeof change?.name === 'string' ? change.name.trim() : '', ip = typeof change?.ip === 'string' ? change.ip.trim() : '';
+  if (!name) throw new Error('Enter a server name.');
+  if (name.length > MAX_SERVER_NAME) throw new Error(`Use a server name of at most ${MAX_SERVER_NAME} characters.`);
+  if (/[\u0000-\u001f\u007f]/.test(name)) throw new Error('A server name cannot contain control characters.');
+  if (!serverIP(ip)) throw new Error('Enter a valid IPv4 or IPv6 address.');
+  if (list.some((server, i) => i !== index && server.name.toLowerCase() === name.toLowerCase())) throw new Error(`A server named ${name} already exists.`);
+  if (index < 0 && list.length >= MAX_SERVERS) throw new Error(`The list holds at most ${MAX_SERVERS} servers.`);
+  return index < 0 ? [...list, { name, ip }] : list.map((server, i) => i === index ? { name, ip } : server);
+}
 // One server per line, cells split by comma, semicolon or tab: the cell that is an IP address is the address, the first other cell is the name.
 // Limit: no quoted separators and no column choice; with extra columns the first cell that is not an address is the name.
 function parseServers(text) {
@@ -152,4 +166,4 @@ function zoomStep(factor, direction) {
 }
 const zoomPreset = percent => ZOOM_STEPS.find(step => Math.round(step * 100) === Number(percent)) ?? null;
 const zoomLabel = factor => `${Math.round((Number.isFinite(factor) && factor > 0 ? factor : 1) * 100)}%`;
-module.exports = { ptrName, certSummary, daysLeft, ROUTE_BAR_HEIGHT, FOOTER_HEIGHT, DEFAULT_UPDATE_FEED, RELEASE_PAGE, devtoolsLayout, compareLayout, compareShare, validateRules, expandRules, resolverRules, validServers, parseServers, MAX_SERVER_CSV, navigationURL, readSettings, saveSettings, cancelNavigation, ZOOM_STEPS, zoomStep, zoomPreset, zoomLabel };
+module.exports = { ptrName, certSummary, daysLeft, ROUTE_BAR_HEIGHT, FOOTER_HEIGHT, DEFAULT_UPDATE_FEED, RELEASE_PAGE, devtoolsLayout, compareLayout, compareShare, validateRules, expandRules, resolverRules, validServers, parseServers, changeServers, MAX_SERVER_CSV, navigationURL, readSettings, saveSettings, cancelNavigation, ZOOM_STEPS, zoomStep, zoomPreset, zoomLabel };

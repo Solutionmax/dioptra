@@ -189,6 +189,28 @@ test('reads a server list from CSV and drops what is not a name with an IP addre
   assert.deepEqual(validServers('nope'), []);
   assert.equal(validServers(Array.from({ length: 2100 }, (_, i) => ({ name: `s${i}`, ip: '10.0.0.1' }))).length, 2000);
 });
+test('adds, changes and removes one server with a message the user can read', () => {
+  const { changeServers } = require('../src/core.cjs');
+  const list = [{ name: 'web01', ip: '203.0.113.10' }, { name: 'web02', ip: '203.0.113.11' }];
+  assert.deepEqual(changeServers(list, { name: '  web03 ', ip: ' 2001:db8::10 ' }), [...list, { name: 'web03', ip: '2001:db8::10' }], 'added at the end, trimmed');
+  assert.deepEqual(changeServers(list, { from: 'web02', name: 'web02-new', ip: '198.51.100.7' }), [list[0], { name: 'web02-new', ip: '198.51.100.7' }], 'changed in place');
+  assert.deepEqual(changeServers(list, { from: 'web02', name: 'WEB02', ip: '203.0.113.11' }), [list[0], { name: 'WEB02', ip: '203.0.113.11' }], 'a server may keep or recase its own name');
+  assert.deepEqual(changeServers(list, { from: 'web01', remove: true }), [list[1]], 'removed');
+  assert.deepEqual(list, [{ name: 'web01', ip: '203.0.113.10' }, { name: 'web02', ip: '203.0.113.11' }], 'the old list is left alone');
+  assert.throws(() => changeServers(list, { name: 'Web01', ip: '10.0.0.1' }), /A server named Web01 already exists/);
+  assert.throws(() => changeServers(list, { from: 'web02', name: 'web01', ip: '10.0.0.1' }), /already exists/, 'renaming onto another server');
+  assert.throws(() => changeServers(list, { name: ' ', ip: '10.0.0.1' }), /Enter a server name/);
+  assert.throws(() => changeServers(list, { name: 'x'.repeat(101), ip: '10.0.0.1' }), /at most 100 characters/);
+  assert.throws(() => changeServers(list, { name: 'bad\u0007', ip: '10.0.0.1' }), /control characters/);
+  assert.throws(() => changeServers(list, { remove: true }), /Pick the server to remove/, 'remove needs a server');
+  for (const ip of ['', '10.0.0', '127.0.0.1:80', 'fe80::1%eth0', 'web01']) assert.throws(() => changeServers(list, { name: 'new', ip }), /valid IPv4 or IPv6/, ip);
+  assert.throws(() => changeServers(list, { from: 'gone', remove: true }), /no longer in the list/);
+  assert.throws(() => changeServers(list, { from: 'gone', name: 'x', ip: '10.0.0.1' }), /no longer in the list/);
+  assert.throws(() => changeServers(list, null), /Enter a server name/, 'junk from the renderer');
+  const full = Array.from({ length: 2000 }, (_, i) => ({ name: `s${i}`, ip: '10.0.0.1' }));
+  assert.throws(() => changeServers(full, { name: 'one more', ip: '10.0.0.2' }), /at most 2000 servers/);
+  assert.equal(changeServers(full, { from: 's5', name: 's5b', ip: '10.0.0.2' }).length, 2000, 'a full list can still be changed');
+});
 test('keeps the server list in the settings and survives a damaged one', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dioptra-servers-')), 'settings.json');
   assert.deepEqual(readSettings(file).servers, [], 'empty on a new profile');

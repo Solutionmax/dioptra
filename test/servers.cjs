@@ -68,6 +68,44 @@ const http = require('node:http');
     assert.equal((await ui.evaluate(() => window.browser.command('import-servers', 'x'.repeat(1024 * 1024 + 1)))).ok, false, 'the main process refuses an oversized list too');
     assert.equal(saved().servers.length, 23);
 
+    // One server by hand: add, refuse a duplicate and a bad address, edit, remove.
+    const serverName = ui.getByLabel('Server name', { exact: true }), serverIP = ui.getByLabel('Server IP address', { exact: true }), saveServer = ui.locator('#save-server');
+    while (!(await ui.locator('#server-prev').isDisabled())) await ui.locator('#server-prev').click(); // start on page 1
+    await serverName.fill(' web99.example.net '); await serverIP.fill('203.0.113.99'); await saveServer.click();
+    await ui.locator('#toast').filter({ hasText: 'Server web99.example.net added.' }).waitFor();
+    assert.deepEqual(saved().servers[23], { name: 'web99.example.net', ip: '203.0.113.99' }, 'added at the end, trimmed');
+    assert.equal(await ui.locator('#server-page').innerText(), 'Page 3 of 3', 'the page with the new server is shown');
+    assert.equal(await ui.locator('#server-status').innerText(), '24 servers');
+    assert.equal(await serverName.inputValue(), '', 'the form is empty again');
+    await serverName.fill('WEB01.example.net'); await serverIP.fill('10.0.0.1'); await saveServer.click();
+    await ui.locator('#toast').filter({ hasText: 'A server named WEB01.example.net already exists.' }).waitFor();
+    await serverName.fill('web98.example.net'); await serverIP.fill('10.0.0'); await saveServer.click();
+    await ui.locator('#toast').filter({ hasText: 'Enter a valid IPv4 or IPv6 address.' }).waitFor();
+    assert.equal(saved().servers.length, 24, 'refused entries change nothing');
+    await serverName.fill(''); await serverIP.fill('');
+    await ui.getByRole('button', { name: 'Edit web99.example.net', exact: true }).click();
+    assert.equal(await serverName.inputValue(), 'web99.example.net'); assert.equal(await serverIP.inputValue(), '203.0.113.99');
+    assert.equal(await saveServer.innerText(), 'Save');
+    assert.equal(await ui.locator('#servers .server.editing .n').innerText(), 'web99.example.net', 'the row being edited is marked');
+    assert.equal(await ui.locator('#server-note').innerText(), 'IPv4 and IPv6', 'no rule uses this address');
+    await serverIP.fill('2001:db8::99'); await saveServer.click();
+    await ui.locator('#toast').filter({ hasText: 'Server web99.example.net saved.' }).waitFor();
+    assert.deepEqual(saved().servers[23], { name: 'web99.example.net', ip: '2001:db8::99' }, 'changed in place');
+    assert.equal(saved().servers.length, 24); assert.equal(await saveServer.innerText(), 'Add');
+    assert.equal(await ui.locator('#servers .server.editing').count(), 0);
+    await ui.getByRole('button', { name: 'Edit web99.example.net', exact: true }).click();
+    await ui.locator('#cancel-server').click();
+    assert.equal(await serverName.inputValue(), ''); assert.equal(await ui.locator('#cancel-server').isVisible(), false, 'Cancel empties the form');
+    await ui.getByRole('button', { name: 'Edit web99.example.net', exact: true }).click();
+    await ui.getByRole('button', { name: 'Remove web99.example.net', exact: true }).click();
+    await ui.locator('#toast').filter({ hasText: 'Server web99.example.net removed.' }).waitFor();
+    assert.equal(saved().servers.length, 23); assert.equal(saved().servers.some(server => server.name === 'web99.example.net'), false);
+    assert.equal(await saveServer.innerText(), 'Add', 'removing the server in the form empties the form');
+    assert.match(await ui.evaluate(() => document.activeElement.getAttribute('aria-label') || ''), /^Remove /, 'focus stays on a Remove button in the list');
+    assert.equal((await ui.evaluate(() => window.browser.command('change-server', { from: 'web99.example.net', remove: true }))).ok, false, 'a server that is gone cannot be removed twice');
+    assert.equal((await ui.evaluate(() => window.browser.command('change-server', { name: 'x', ip: '127.0.0.1:80' }))).ok, false, 'the main process checks the address too');
+    assert.equal(saved().servers.length, 23);
+
     // Domains: suggestions by name or address, at most five.
     await ui.getByRole('button', { name: 'Domains', exact: true }).click();
     assert.equal(await ip.getAttribute('placeholder'), 'IP or server name');
@@ -139,6 +177,11 @@ const http = require('node:http');
     await ui.locator('#settings-menu [data-settings-category="servers"]').click();
     await ui.getByRole('heading', { name: 'Servers', exact: true }).scrollIntoViewIfNeeded();
     fs.writeFileSync('artifacts/servers-settings.png', Buffer.from(await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64')), 'base64'));
+    const editMail02 = ui.getByRole('button', { name: 'Edit mail02.example.net', exact: true });
+    while (!(await editMail02.count()) && !(await ui.locator('#server-next').isDisabled())) await ui.locator('#server-next').click(); // mail02 is on the last page
+    await editMail02.click();
+    assert.match(await ui.locator('#server-note').innerText(), /^Used by \d+ domain rules?$/, 'editing a server says when rules use its address');
+    await ui.locator('#cancel-server').click();
 
     // Restart: list and rules are kept, then Clear list brings back the plain IP field.
     await app.close(); app = null;
@@ -155,7 +198,7 @@ const http = require('node:http');
     assert.equal(await restored.locator('#rules .rule').count(), 4);
     assert.equal(await restored.locator('#rules .srv').count(), 0, 'server names leave the rows with the list');
     assert.equal(await restored.locator('#rule-form').getByLabel('IP address', { exact: true }).getAttribute('placeholder'), '203.0.113.10');
-    console.log('PASS: www rule routing and route bar, one row per www rule, CSV import with pages, limits, suggestions (five, keyboard, mouse, by address), www switch add/edit/duplicate, server name lookup, restart persistence and Clear list.');
+    console.log('PASS: www rule routing and route bar, one row per www rule, CSV import with pages, limits, add, edit and remove by hand, suggestions (five, keyboard, mouse, by address), www switch add/edit/duplicate, server name lookup, restart persistence and Clear list.');
   } finally {
     if (app) await app.close();
     server.closeAllConnections(); server.close();

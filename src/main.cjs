@@ -12,7 +12,7 @@ const { createClaude } = require('./claude.cjs');
 const { directoryName } = require('./claude-install.cjs');
 const { createClaudeUpdates, recoverClaudeUpdate } = require('./claude-update.cjs');
 const { pathToFileURL } = require('node:url');
-const { ptrName, certSummary, daysLeft, ROUTE_BAR_HEIGHT, FOOTER_HEIGHT, DEFAULT_UPDATE_FEED, RELEASE_PAGE, devtoolsLayout, compareLayout, validateRules, expandRules, parseServers, MAX_SERVER_CSV, navigationURL, readSettings, saveSettings, cancelNavigation, zoomStep, zoomPreset, zoomLabel } = require('./core.cjs');
+const { ptrName, certSummary, daysLeft, ROUTE_BAR_HEIGHT, FOOTER_HEIGHT, DEFAULT_UPDATE_FEED, RELEASE_PAGE, devtoolsLayout, compareLayout, validateRules, expandRules, parseServers, changeServers, MAX_SERVER_CSV, navigationURL, readSettings, saveSettings, cancelNavigation, zoomStep, zoomPreset, zoomLabel } = require('./core.cjs');
 const { fetchDocument, buildReport, summaryText, isFirstParty } = require('./differences.cjs');
 const { createRecord, responseOutcome, errorOutcome, consoleOutcome, recordFailure, recordLoaded, recordOld, recordError, paneSummary, filesView, filesLines, filesText, header, sameDocument } = require('./resource-check.cjs');
 const { observeRequests } = require('./web-requests.cjs');
@@ -1563,6 +1563,7 @@ ipcMain.handle('browser', async (event, action, data) => {
         config = { ...config, servers }; persist(); emit();
         return { ok: true, imported: servers.length, skipped };
       }
+      case 'change-server': config = { ...config, servers: changeServers(config.servers, data) }; persist(); emit(); return { ok: true, servers: config.servers };
       case 'clear-servers': config = { ...config, servers: [] }; persist(); break;
       case 'compare-ratio': {
         if (!Number.isFinite(data?.ratio) || data.ratio < .25 || data.ratio > .75) throw new Error('Invalid pane size.');
