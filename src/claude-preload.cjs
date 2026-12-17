@@ -87,17 +87,49 @@ if (origin === 'chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn') {
       api('sidePanel', ['open', 'setOptions']);
       const identity = api('identity', ['launchWebAuthFlow']);
       identity.getRedirectURL = (path = '') => `https://${chrome.runtime.id}.chromiumapp.org/${path}`;
-      api('tabs', ['query','get','getCurrent','create','update','remove','reload','goBack','goForward','group','ungroup','captureVisibleTab'], ['onActivated','onRemoved','onUpdated']);
+      api('tabs', ['query','get','getCurrent','create','update','remove','reload','goBack','goForward','group','ungroup','captureVisibleTab','discard'], ['onActivated','onRemoved','onUpdated']);
       chrome.tabs.TAB_ID_NONE = -1;
-      api('windows', ['get','getCurrent','getLastFocused','create','update','remove'], ['onRemoved']);
+      api('windows', ['get','getCurrent','getLastFocused','create','update','remove','getAll'], ['onRemoved','onFocusChanged']);
+      chrome.windows.WINDOW_ID_NONE = -1;
+      chrome.windows.WINDOW_ID_CURRENT = -2;
       const dnr = api('declarativeNetRequest', ['updateSessionRules']);
       dnr.RuleActionType = { MODIFY_HEADERS: 'modifyHeaders' };
       dnr.HeaderOperation = { SET: 'set', REMOVE: 'remove', APPEND: 'append' };
       dnr.ResourceType = { XMLHTTPREQUEST: 'xmlhttprequest', OTHER: 'other', WEBSOCKET: 'websocket' };
       api('action', ['getUserSettings','setBadgeBackgroundColor','setBadgeText','setBadgeTextColor','setTitle'], ['onClicked']);
-      api('webNavigation', ['getAllFrames'], ['onBeforeNavigate','onCommitted','onCompleted','onErrorOccurred']);
+      // ponytail: onCreatedNavigationTarget exists but never fires (Claude tracked new tabs without it before 1.0.118);
+      // dispatch it from bind() in claude.cjs when a page opens a tab, if Claude needs it.
+      api('webNavigation', ['getAllFrames'], ['onBeforeNavigate','onCommitted','onCompleted','onErrorOccurred','onCreatedNavigationTarget','onHistoryStateUpdated','onReferenceFragmentUpdated']);
+      const settle = (result, callback) => {
+        if (!callback) return result;
+        result.then(callback, error => {
+          const previous = Object.getOwnPropertyDescriptor(chrome.runtime, 'lastError');
+          Object.defineProperty(chrome.runtime, 'lastError', { configurable: true, value: { message: error.message } });
+          try { callback(); } finally { if (previous) Object.defineProperty(chrome.runtime, 'lastError', previous); else delete chrome.runtime.lastError; }
+        });
+      };
+      // A Live tab is answered by Dioptra. Other tabs belong to Chromium: one empty script run there names the
+      // document, the same id Chromium's scripting accepts in target.documentIds.
+      chrome.webNavigation.getFrame = (details, callback) => settle(invoke('webNavigation.getFrame', [details]).then(async r => {
+        if (r.error) throw new Error(r.error);
+        const { native, frame } = r.value;
+        if (!native) return frame;
+        const [hit] = await nativeScript({ target: { tabId: details.tabId, frameIds: [details.frameId] }, injectImmediately: true, func: () => location.href }).catch(() => []);
+        return hit ? { ...frame, url: hit.result, documentId: hit.documentId } : details.frameId === 0 ? frame : null;
+      }), callback);
+      chrome.extension.isAllowedIncognitoAccess = callback => settle(Promise.resolve(false), callback); // Dioptra has no incognito windows
+      // Dioptra has no menus for extensions: accept them and do nothing, so the worker starts as it does in Chrome.
+      let nextMenu = 1;
+      const later = args => { const callback = typeof args.at(-1) === 'function' ? args.pop() : null; if (callback) queueMicrotask(callback); };
+      chrome.contextMenus = {
+        onClicked: event('contextMenus.onClicked'),
+        create: (props, ...rest) => { later(rest); return props?.id ?? nextMenu++; },
+        update: (...args) => { later(args); return Promise.resolve(); },
+        remove: (...args) => { later(args); return Promise.resolve(); },
+        removeAll: (...args) => { later(args); return Promise.resolve(); }
+      };
       api('notifications', ['create','clear'], ['onClicked']);
-      api('downloads', ['download','search'], ['onChanged']);
+      api('downloads', ['download','search'], ['onChanged','onCreated']);
       api('permissions', ['contains','remove'], ['onAdded','onRemoved']);
       api('commands', ['getAll'], ['onCommand']);
       chrome.runtime.openOptionsPage = call('runtime.openOptionsPage');

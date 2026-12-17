@@ -55,6 +55,8 @@ const {execFileSync} = require('node:child_process');
     await app.evaluate(({session})=>session.fromPartition('persist:web').webRequest.onSendHeaders(null));
     if (!root) {
       await poll(()=>run('document.body.innerText.includes("Log in")'),true);
+      // Claude 1.0.118 registers these at worker start; one missing event stops the worker before the login screen.
+      assert.deepEqual(await run(`(async()=>[typeof chrome.contextMenus?.create,typeof chrome.contextMenus?.onClicked?.addListener,typeof chrome.windows.onFocusChanged?.addListener,chrome.windows.WINDOW_ID_NONE,typeof chrome.webNavigation.onCreatedNavigationTarget?.addListener,typeof chrome.webNavigation.onHistoryStateUpdated?.addListener,typeof chrome.webNavigation.onReferenceFragmentUpdated?.addListener,typeof chrome.downloads.onCreated?.addListener,typeof chrome.webNavigation.getFrame,typeof chrome.tabs.discard,typeof chrome.windows.getAll,await chrome.extension.isAllowedIncognitoAccess()])()`),['function','function','function',-1,'function','function','function','function','function','function','function',false]);
       const response = await run("chrome.runtime.sendMessage({type:'check_native_host_status'})");
       assert.equal(typeof response?.status?.nativeHostInstalled,'boolean','Official background worker responds');
       const anchorProbe = await run(`(async()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.runtime.sendMessage({type:'CIC_IFRAME_BRIDGE_INIT',panelTabId:tab.id,sessionId:'dioptra-anchor-test'});})()`);
@@ -139,6 +141,10 @@ const {execFileSync} = require('node:child_process');
       await run(`chrome.scripting.executeScript({target:{tabId:${result.tabId}},func:()=>{window.__beforeReload=true;}})`);
       await run(`chrome.tabs.reload(${result.tabId})`);
       await poll(async()=>{try{return await run(`chrome.scripting.executeScript({target:{tabId:${result.tabId}},func:()=>!window.__beforeReload&&document.readyState}).then(r=>r[0]?.result)`);}catch{return ''; }},'complete');
+      const frame = await run(`(async()=>{const id=${result.tabId};const f=await chrome.webNavigation.getFrame({tabId:id,frameId:0});const [s]=await chrome.scripting.executeScript({target:{tabId:id},func:()=>1});const [d]=await chrome.scripting.executeScript({target:{tabId:id,documentIds:[f.documentId]},func:()=>location.href});return {same:f.documentId===s.documentId,url:f.url===d.result,parent:f.parentFrameId};})()`);
+      assert.deepEqual(frame,{same:true,url:true,parent:-1},'getFrame names the document Chromium scripts');
+      const inPage = await run(`(async()=>{const id=${result.tabId},seen=[],history=e=>seen.push(e.url.split('/').pop()),fragment=e=>seen.push('#'+e.url.split('#')[1]);chrome.webNavigation.onHistoryStateUpdated.addListener(history);chrome.webNavigation.onReferenceFragmentUpdated.addListener(fragment);await chrome.scripting.executeScript({target:{tabId:id},func:()=>{window.history.pushState({},'','/spa-step');location.hash='part';}});await new Promise(r=>setTimeout(r,1000));chrome.webNavigation.onHistoryStateUpdated.removeListener(history);chrome.webNavigation.onReferenceFragmentUpdated.removeListener(fragment);return seen;})()`);
+      assert.deepEqual(inPage,['spa-step','#part'],'Same-document navigation reaches Claude as in Chrome');
       await run(`chrome.scripting.executeScript({target:{tabId:${result.tabId}},func:()=>document.querySelector('button').click()})`);
       await app.evaluate(()=>process.getBuiltinModule('dns').setDefaultResultOrder('ipv4first'));
       await ui.evaluate(()=>window.browser.command('compare'));
@@ -146,6 +152,8 @@ const {execFileSync} = require('node:child_process');
       await poll(()=>app.evaluate(({webContents},id)=>webContents.fromId(id).getTitle(),liveId),'Claude test page');
       const liveScript=await run(`chrome.scripting.executeScript({target:{tabId:${liveId}},func:()=>document.title}).then(r=>({title:r[0]?.result}),e=>({error:e.message}))`);
       assert.equal(liveScript.title,'Claude test page',JSON.stringify(liveScript));
+      const liveFrame=await run(`(async()=>{const f=await chrome.webNavigation.getFrame({tabId:${liveId},frameId:0});const own=await chrome.scripting.executeScript({target:{tabId:${liveId},documentIds:[f.documentId]},func:()=>document.title}).then(r=>r[0].result,e=>'error '+e.message);const stale=await chrome.scripting.executeScript({target:{tabId:${liveId},documentIds:['0'.repeat(32)]},func:()=>1}).then(()=>'ran',e=>'refused');return {id:/^[0-9A-F]{32}$/.test(f.documentId),own,stale};})()`);
+      assert.deepEqual(liveFrame,{id:true,own:'Claude test page',stale:'refused'},'Live tab scripts only the document getFrame names');
       const liveIsolation=await app.evaluate(({webContents},id)=>webContents.fromId(id).executeJavaScript('({tree:typeof window.__generateAccessibilityTree,require:typeof require,browser:typeof window.browser})'),liveId);
       assert.deepEqual(liveIsolation,{tree:'undefined',require:'undefined',browser:'undefined'},'Live page cannot access extension script globals or Node');
       const liveWorld=await run(`chrome.scripting.executeScript({target:{tabId:${liveId}},func:()=>({tree:typeof window.__generateAccessibilityTree,require:typeof require,browser:typeof window.browser})})`);

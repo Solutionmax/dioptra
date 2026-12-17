@@ -1,4 +1,5 @@
 const { ipcMain, WebContentsView, Notification } = require('electron');
+const { randomUUID } = require('node:crypto');
 const { FOOTER_HEIGHT } = require('./core.cjs');
 const ID = 'fcoeoabgfenejglbffodgkkbkcdhcgfn';
 const ORIGIN = `chrome-extension://${ID}`;
@@ -38,23 +39,43 @@ function createClaude({ session, authSession, window, tabs, current, newTab, act
   };
   const validURL = value => { const url = new URL(value); if (!['http:','https:','about:'].includes(url.protocol) || url.protocol === 'about:' && value !== 'about:blank') throw new Error('Only web page addresses are supported.'); return value; };
   const getWindow = id => { if (id !== undefined && ![windowId,-2].includes(id)) throw new Error('Unknown Dioptra window.'); return windowInfo(); };
+  // Live pages are outside Chromium's extension registry, so Dioptra names their documents: a new id per page load, as Chrome does.
+  const liveDocuments = new WeakMap();
+  const liveDocument = wc => {
+    if (!liveDocuments.has(wc)) { liveDocuments.set(wc, randomUUID().replaceAll('-','').toUpperCase()); wc.once('did-navigate', () => liveDocuments.delete(wc)); }
+    return liveDocuments.get(wc);
+  };
+  window.on('focus', () => send('windows.onFocusChanged', windowId));
+  window.on('blur', () => send('windows.onFocusChanged', -1));
   const handlers = {
     'scripting.executeScript': async details => {
       const tab=find(details?.target?.tabId), wc=tab.view.webContents;
       if(tab.mode !== 'live') return {native:true};
       if(!/^https?:/.test(wc.getURL())) throw new Error('Only web pages can be scripted.');
-      if(details.target.documentIds || details.target.frameIds?.some(id=>id!==0) || details.target.allFrames && wc.mainFrame.frames.length) throw new Error('Live scripting currently supports the main frame only.');
+      const documentIds=details.target.documentIds;
+      if(documentIds && (documentIds.length!==1 || documentIds[0]!==liveDocument(wc))) throw new Error(`No document with id ${documentIds.join(', ')}.`);
+      if(details.target.frameIds?.some(id=>id!==0) || details.target.allFrames && wc.mainFrame.frames.length) throw new Error('Live scripting currently supports the main frame only.');
       if(details.files || typeof details.func !== 'string' || !['ISOLATED','MAIN',undefined].includes(details.world)) throw new Error('Unsupported Live script injection.');
       const code=`(${details.func})(...${JSON.stringify(details.args || [])})`;
       // Live has a separate network/cookie session, outside Chromium's extension
       // tab registry. Keep vendor DOM helpers and script state isolated from the page.
+      const named=liveDocument(wc);
       const result=details.world==='MAIN' ? await wc.executeJavaScript(code) : await wc.executeJavaScriptInIsolatedWorld(1004,[{code:`${accessibilityScript};\n${code}`}]);
-      return {results:[{frameId:0,result}]};
+      // A page load during the run means the script may have reached the next document: never report that as the named one.
+      if(documentIds && liveDocument(wc)!==named) throw new Error(`No document with id ${named}.`);
+      return {results:[{frameId:0,documentId:named,result}]};
+    },
+    'webNavigation.getFrame': ({ tabId, frameId }) => {
+      const tab = find(tabId), wc = tab.view.webContents;
+      const frame = { frameId, parentFrameId: frameId === 0 ? -1 : 0, url: frameId === 0 ? wc.getURL() : '', errorOccurred: false, frameType: frameId === 0 ? 'outermost_frame' : 'sub_frame', documentLifecycle: 'active' };
+      if (tab.mode !== 'live') return { native: true, frame };
+      return { frame: frameId === 0 ? { ...frame, documentId: liveDocument(wc) } : null };
     },
     'diagnostics.signal': signal => { if (interfaceSignals.has(signal)) lastInterfaceSignal = signal; },
     'external.reply': (id,response) => { const pending=externalRequests.get(id); if(pending) { clearTimeout(pending.timer); externalRequests.delete(id); pending.resolve(response); } },
     'tabs.query': query => all().map(info).filter(t => (query?.active === undefined || t.active === query.active) && (!query?.currentWindow || t.windowId === windowId) && (query?.windowId === undefined || [windowId,-2].includes(query.windowId)) && (query?.groupId === undefined || query.groupId === t.groupId) && (query?.url === undefined || (Array.isArray(query.url) ? query.url : [query.url]).some(pattern => new RegExp('^' + pattern.split('*').map(v => v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*') + '$').test(t.url)))),
     'tabs.get': id => info(find(id)),
+    'tabs.discard': id => info(find(id)), // Dioptra keeps every tab loaded; Claude closes it right after
     'tabs.getCurrent': () => undefined, // The extension panel is not a browser tab.
     'tabs.create': details => { const tab = newTab(validURL(details?.url || 'about:blank'), details?.active !== false); if (!tab) throw new Error('Tab limit reached.'); return info(tab); },
     'tabs.update': async (id, changes) => { if (typeof id === 'object') { changes = id; id = current().view.webContents.id; } const tab = find(id); if (changes.url) await tab.view.webContents.loadURL(validURL(changes.url)); if (changes.active) activate(tab.id); if (changes.muted !== undefined) tab.view.webContents.setAudioMuted(Boolean(changes.muted)); return info(tab); },
@@ -71,6 +92,7 @@ function createClaude({ session, authSession, window, tabs, current, newTab, act
     'windows.get': (id, options) => { getWindow(id); return windowInfo(options?.populate); },
     'windows.getCurrent': options => windowInfo(options?.populate),
     'windows.getLastFocused': options => windowInfo(options?.populate),
+    'windows.getAll': options => [windowInfo(options?.populate)],
     'windows.update': (id, options) => { getWindow(id); if (options.focused) window.focus(); if (['width','height','left','top'].some(k => options[k] !== undefined)) { const b = window.getBounds(); window.setBounds({ x: options.left ?? b.x, y: options.top ?? b.y, width: Math.max(960, options.width ?? b.width), height: Math.max(640, options.height ?? b.height) }); } return windowInfo(); },
     'windows.create': () => { throw new Error('Dioptra supports one browser window. Open a tab instead.'); },
     'windows.remove': () => { throw new Error('Close Dioptra using its window controls.'); },
@@ -224,7 +246,15 @@ function createClaude({ session, authSession, window, tabs, current, newTab, act
     wc.debugger.on('detach', (_event, reason) => { if (attached.delete(wc.id)) send('debugger.onDetach', { tabId: wc.id }, reason); });
     wc.on('page-title-updated', (_e,title) => send('tabs.onUpdated',wc.id,{title},{...info(tab),title}));
     wc.on('did-start-navigation', (_e,url,inPlace,main) => { if (main && !inPlace) send('webNavigation.onBeforeNavigate',{ tabId:wc.id, frameId:0, url, timeStamp:Date.now() }); });
-    wc.on('did-navigate', (_e,url) => send('webNavigation.onCommitted',{ tabId:wc.id, frameId:0, url, timeStamp:Date.now(), transitionType:'link', transitionQualifiers:[] }));
+    let committed = '';
+    wc.on('did-navigate', (_e,url) => { committed = url; send('webNavigation.onCommitted',{ tabId:wc.id, frameId:0, url, timeStamp:Date.now(), transitionType:'link', transitionQualifiers:[] }); });
+    // Same document: only the #fragment changed, or the page used the History API (as Chrome tells them apart).
+    wc.on('did-navigate-in-page', (_e,url,main) => {
+      if (!main) return;
+      const fragment = committed.split('#')[0] === url.split('#')[0];
+      committed = url;
+      send(fragment ? 'webNavigation.onReferenceFragmentUpdated' : 'webNavigation.onHistoryStateUpdated',{ tabId:wc.id, frameId:0, url, timeStamp:Date.now(), transitionType:'link', transitionQualifiers:[] });
+    });
     wc.on('did-finish-load', () => send('webNavigation.onCompleted',{ tabId:wc.id, frameId:0, url:wc.getURL(), timeStamp:Date.now() }));
     wc.on('did-fail-load', (_e,_code,description,url,main) => { if (main) send('webNavigation.onErrorOccurred',{ tabId:wc.id, frameId:0, url, error:'net::'+description, timeStamp:Date.now() }); });
     for (const event of ['did-navigate','did-stop-loading']) wc.on(event, () => { if (!wc.isDestroyed()) send('tabs.onUpdated', wc.id, { url: tab.url, status: tab.loading ? 'loading' : 'complete' }, info(tab)); });
