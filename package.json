@@ -2,7 +2,7 @@
   "name": "migratiebrowser",
   "productName": "Dioptra",
   "desktopName": "migratiebrowser.desktop",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "A browser with per-domain IP overrides for migration testing",
   "author": {
     "name": "SolutionMAX",
@@ -38,14 +38,14 @@
     "test:site-check": "node test/site-check.cjs"
   },
   "dependencies": {
-    "electron-updater": "6.8.11",
+    "electron-updater": "6.8.12",
     "parse5": "7.3.0",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "electron": "45.7.0",
-    "electron-builder": "26.18.0",
-    "playwright": "1.65.2"
+    "electron": "45.8.1",
+    "electron-builder": "26.18.1",
+    "playwright": "1.66.0"
   },
   "build": {
     "appId": "net.solutionmax.migratiebrowser",
@@ -125,5 +125,13 @@
       ]
     }
   },
-  "homepage": "https://solutionmax.net"
+  "homepage": "https://solutionmax.net",
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    }
+  }
 }
