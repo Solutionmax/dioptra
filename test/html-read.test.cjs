@@ -186,6 +186,13 @@ test('a page in UTF-16 is decoded as a browser decodes it, and one that cannot b
   assert.equal(readPage(`<p>${'a\0'.repeat(10)}</p>`, PAGE).cut, '', 'a few NUL characters are nothing');
 });
 
+// GHSA-wp8c-jm64-5g84: parse5 before 8.1.1 joined two low surrogates to a code point past U+10FFFF and threw.
+test('text with lone surrogates is read, and what follows it is found', () => {
+  for (const lone of ['\udc00\udc00', '\udfff\udfff', '\ud800\ud800', '\udc00\ud800']) {
+    assert.deepEqual(hosts(`<p title="${lone}">${lone}</p><!-- ${lone} --><script src="https://${EVIL}/x.js"></script>`), [`script ${EVIL}`]);
+  }
+});
+
 test('what the reader reads that it did not before: <image>, a style in SVG, @import and image-set strings', () => {
   assert.deepEqual(hosts(`<image src="https://${EVIL}/i.png"><svg><style>@import "https://css.example/a.css";</style></svg>`), [`image ${EVIL}`, 'other css.example']);
   assert.deepEqual(cssURLs(`@import "https://a.example/1.css"; @import url(https://b.example/2.css); @IMPORT'https://c.example/3.css' screen;`), ['https://a.example/1.css', 'https://b.example/2.css', 'https://c.example/3.css']);

@@ -155,7 +155,7 @@ function nsLeave(ns, tag) {
   else if (tag === 'svg' || tag === 'math') { const at = stack.findLastIndex(c => c.ns !== 'html' && c.tag === tag); if (at >= 0) stack.length = at; }
 }
 
-/* parse5 has no event for two things a browser does, so the tokenizer is watched there (parse5 is pinned at 7.3.0):
+/* parse5 has no event for two things a browser does, so the tokenizer is watched there (parse5 is pinned at 8.1.1):
    - the attributes of a tag: each new one is checked against all before it (a duplicate name is dropped), so a tag with
      a hundred thousand of them costs seconds. Past MAX_ATTRS only the attributes this reader looks at are kept, each
      name once and the first one, as in a browser: nothing it needs is lost, and the time stays linear;
@@ -163,7 +163,7 @@ function nsLeave(ns, tag) {
      that point ends it at the first ">" and reads what follows as markup. */
 const USED = new Set([...URL_ATTRS, 'xlink:href', 'data', 'srcdoc', 'style', 'rel', 'as', 'type', 'language', 'name', 'content', 'encoding', 'color', 'face', 'size']);
 const WATCHED = ['_leaveAttrName', '_stateMarkupDeclarationOpen', '_stateCdataSection'];
-if (WATCHED.some(name => typeof Tokenizer.prototype[name] !== 'function')) throw new Error('html-read.cjs needs the tokenizer of parse5 7.3.0');
+if (WATCHED.some(name => typeof Tokenizer.prototype[name] !== 'function')) throw new Error('html-read.cjs needs the tokenizer of parse5 8.1.1');
 function crowded(token, attr, leave) {
   if (token.attrs.length < MAX_ATTRS) return leave();
   token.late ??= new Set();
