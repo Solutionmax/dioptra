@@ -201,7 +201,7 @@ function placeCard(height) {
   card.view.setBounds({ x: Math.max(8, Math.min(Math.round(Number(anchor?.right) || width) - w + 7, width - w - 8)), y: footer ? Math.max(8, full - FOOTER_HEIGHT - 8 - shown) : top, width: w, height: shown });
   return shown < height;
 }
-const renderCard = data => card.view.webContents.executeJavaScript(`render(${JSON.stringify({ kind: card.kind, ...data })})`).then(Math.ceil);
+const renderCard = data => card.view.webContents.executeJavaScript(`render(${JSON.stringify({ kind: card.kind, viewWidth: card.view.getBounds().width, ...data })})`).then(Math.ceil);
 // The DNS card opens at once with a spinner and fills in when the answers are there. Nothing is looked up before
 // the click; Refresh asks again. The card can be closed or replaced, the window closed or Refresh clicked again
 // while a lookup runs: only the latest run of the card that is still open may draw.
@@ -263,7 +263,7 @@ function shotView(mine) {
 function drawShot(mine) {
   mine.drawing = (mine.drawing || Promise.resolve()).then(async () => {
     if (card !== mine) return;
-    const height = await mine.view.webContents.executeJavaScript(`render(${JSON.stringify(shotView(mine))})`).then(Math.ceil);
+    const height = await renderCard(shotView(mine));
     if (card === mine && placeCard(height)) await mine.view.webContents.executeJavaScript("document.documentElement.classList.add('tall')");
   }).catch(error => { if (card === mine) console.error('Screenshot card:', error.message); }); // closed mid-draw: nothing to draw on
   return mine.drawing;

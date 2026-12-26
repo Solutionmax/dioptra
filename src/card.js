@@ -291,5 +291,11 @@ function render(data) {
   document.documentElement.classList.remove('tall');
   document.body.replaceChildren(...cards[data.kind](data));
   // Measure after the fonts are in: the fallback font is lower and would cut off the last line.
-  return document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => done(document.body.getBoundingClientRect().height))));
+  return document.fonts.ready.then(() => atWidth(data.viewWidth)).then(() => document.body.getBoundingClientRect().height);
+}
+// A new width of the card arrives here a few frames after the main process set it. Measured before that, the text still
+// wraps as it did in the narrow card and the card gets too tall. At most 30 frames, so a card always opens.
+async function atWidth(width) {
+  let frames = 0;
+  do await new Promise(requestAnimationFrame); while (Math.abs(innerWidth - width) > 1 && ++frames < 30);
 }

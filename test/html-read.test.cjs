@@ -55,6 +55,17 @@ for (const [name, html] of Object.entries(HIDDEN_SCRIPTS)) {
   });
 }
 
+// The reader gets the page in pieces of 64 KB. parse5 7.3.0 read on at the wrong place after an entity that stands for
+// two characters when it fell on the edge of a piece, and missed the script right after it (fixed in parse5 8).
+test('a script right after an entity of two characters is found, wherever the edge of a piece falls', () => {
+  const missed = [];
+  for (const entity of ['&fjlig;', '&acE;', '&bne;']) for (let before = 64 * 1024 - 40; before <= 64 * 1024 + 6; before += 2) {
+    const html = `${'y '.repeat(before / 2)}${entity}<script src="https://${EVIL}/x.js"></script>`;
+    if (!hosts(html).includes(`script ${EVIL}`)) missed.push(`${entity} at ${before}`);
+  }
+  assert.deepEqual(missed, []);
+});
+
 test('what runs as a script is decided by the type a browser reads, not by a word in it', () => {
   const inline = html => extractAssets(html, PAGE).inlineScripts;
   assert.deepEqual(inline('<script type="text/javascript;x=json">go()</script>'), ['go()'], 'a parameter with "json" in it does not stop a browser');

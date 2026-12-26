@@ -67,6 +67,16 @@ const { execFileSync } = require('node:child_process');
       { name: 'www.example.test', role: 'www', rows: [row('CNAME', 'same', [{ text: 'example.test', differs: false }], [{ text: 'example.test', differs: false }])] }] } });
     for (const part of [/HOSTFILE ?asked 203\.0\.113\.10 itself/, /LIVE ?public DNS/, /1 record type differs/, /203\.0\.113\.10 your rule 198\.51\.100\.24 current server Expected/, /MX no record 10 ?mail\.example\.test Differs/, /TXT lookup failed \(ETIMEOUT\) v=spf1 -all Unknown/, /www\.example\.test CNAME example\.test example\.test Same/]) assert.match(compared.text, part);
     assert.equal(compared.marked, 1, 'only the value that exists on one side is marked');
+    // The card grows from 440 to 780 when the comparison arrives, and the page hears of that later than the main process.
+    // Here it hears 100 ms late: the height must still be the one at the new width.
+    const [measured, real] = await app.evaluate(async ({ BaseWindow }) => {
+      const view = BaseWindow.getAllWindows()[0].contentView.children.at(-1), run = code => view.webContents.executeJavaScript(code), pause = ms => new Promise(r => setTimeout(r, ms));
+      const long = [{ text: 'word '.repeat(60), differs: true }], data = { kind: 'dns', state: 'done', host: 'example.test', ruleIP: '203.0.113.10', askedAt: Date.now(), status: 'ok', code: '', server: 'ok', groups: [], viewWidth: 780, table: { differing: 1, groups: [{ name: 'example.test', role: 'host', rows: [{ type: 'TXT', status: 'differs', hostfile: long, live: long }] }] } };
+      const height = run(`render(${JSON.stringify(data)})`); await pause(100);
+      view.setBounds({ ...view.getBounds(), width: 780 }); await height; await pause(300);
+      return [await height, await run('document.body.getBoundingClientRect().height')];
+    });
+    assert.equal(measured, real, 'the card is measured at its new width');
     await click(dnsButton); await sleep(500); assert.equal(await views(), before, 'the DNS button toggles');
 
     // 5. Memory card: opens upward from the footer, lists the tab, a row jumps to its tab.
