@@ -92,7 +92,12 @@ test('hostile body, nested documents full of attributes: one clock for the page,
   const one = `<script ${attrs(600000).slice(0, MAX - 100)} src="https://far.example/x.js"></script>`;
   const ms = timed('one tag of 5 MB of attributes', () => extractAssets(one, URL));
   assert.ok(ms < 2000, `${Math.round(ms)} ms`);
-  assert.deepEqual(extractAssets(one, URL).assets.map(a => a.host), ['far.example']);
+  const { assets, cut } = extractAssets(one, URL);
+  assert.ok(/^reading took too long/.test(cut) || assets.length === 1, `cut: ${cut}, ${assets.length} addresses`);
+  // The reader stops after one second and a slow computer needs longer for this tag. With its clock stopped every computer
+  // reads to the end, so this is about what is read; how long it may take is checked above. (Another address: the last pages are remembered.)
+  const clock = performance.now; performance.now = () => 0;
+  try { assert.deepEqual(extractAssets(one, `${URL}again`).assets.map(a => a.host), ['far.example']); } finally { performance.now = clock; }
 });
 
 // Two patterns of the review that froze the main process (proven with 40 000 new lines and 5390 sitemap entries).

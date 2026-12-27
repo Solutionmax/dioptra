@@ -133,6 +133,18 @@ if (origin === 'chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn') {
       api('permissions', ['contains','remove'], ['onAdded','onRemoved']);
       api('commands', ['getAll'], ['onCommand']);
       chrome.runtime.openOptionsPage = call('runtime.openOptionsPage');
+      // Almost every Claude version listens to an event that was not there before, and one missing event stops its whole
+      // worker (1.0.107, 1.0.118, 1.0.124). So an event Dioptra does not know exists and never fires, also in an API that
+      // the manifest asks for and Electron lacks. A missing method stays undefined: silence there would hide a real fault.
+      const { permissions = [], optional_permissions: optional = [] } = chrome.runtime.getManifest();
+      for (const name of [...permissions, ...optional]) if (/^[a-z]\w*$/i.test(name) && !chrome[name]) chrome[name] = {};
+      for (const name of Object.keys(chrome)) {
+        const target = chrome[name];
+        if (!target || typeof target !== 'object') continue;
+        Object.setPrototypeOf(target, new Proxy(Object.getPrototypeOf(target) || {}, {
+          get: (proto, key, self) => typeof key === 'string' && /^on[A-Z]/.test(key) && !(key in proto) ? event(`${name}.${key}`) : Reflect.get(proto, key, self)
+        }));
+      }
     },
     args: [
       (method, args) => ipcRenderer.invoke('claude-api', method, args),
